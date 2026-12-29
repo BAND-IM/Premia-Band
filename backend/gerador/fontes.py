@@ -29,6 +29,29 @@ def metas_manuais(anomes: str) -> dict[str, float]:
     return {r: numero(x["meta"]) for r, x in zip(rotas, linhas)}
 
 
+# lista de itens dos Imperdoáveis: uma linha por código de produto aceito (lista;item;minimo;codigo;produto_unico)
+ITENS = Path(__file__).resolve().parents[1] / "metas" / "itens.csv"
+
+
+def regras() -> dict:
+    """{lista: {item: (mínimo, {código: produto único})}}"""
+    if not ITENS.exists():
+        raise RuntimeError(f"falta a lista de itens dos Imperdoáveis ({ITENS.name})")
+    out: dict = {}
+    with ITENS.open(encoding="utf-8-sig", newline="") as f:
+        for x in csv.DictReader(f, delimiter=";"):
+            x = {k: v.strip() for k, v in x.items()}
+            minimo, codigos = out.setdefault(x["lista"], {}).setdefault(x["item"], (int(x["minimo"]), {}))
+            if minimo != int(x["minimo"]) or x["codigo"] in codigos:
+                raise RuntimeError(f"{ITENS.name}: mínimo diferente ou código repetido em {x['lista']} / {x['item']}")
+            codigos[x["codigo"]] = x["produto_unico"]
+    for lista, itens in out.items():
+        for item, (minimo, codigos) in itens.items():
+            if len(set(codigos.values())) < minimo:
+                raise RuntimeError(f"{ITENS.name}: {lista} / {item} pede {minimo} produtos e tem menos que isso")
+    return out
+
+
 def paralelo(tarefas: dict, trabalhadores: int = 4) -> dict:
     with ThreadPoolExecutor(max_workers=trabalhadores) as ex:
         futuros = {k: ex.submit(f) for k, f in tarefas.items()}
@@ -37,7 +60,7 @@ def paralelo(tarefas: dict, trabalhadores: int = 4) -> dict:
 
 def base_clientes(c: Consulta) -> list[dict]:
     return c.linhas(M.OBJ_BASE, ["CD_CLIENTE", "NM_NOME_FANTASIA", "DS_SEGMENTO", "DIA_VIS", "CD_ROTA_ATUAL",
-                                 "DS_SUPERVISOR_ATUAL", "DS_GC_AGRUPADA_ATUAL", "DS_SEGMENTACAO_ATUAL", "QUANTIDADE"],
+                                 "DS_SUPERVISOR_ATUAL", "DS_GC_AGRUPADA_ATUAL", "DS_SEGMENTACAO_ATUAL", "DS_SUBCANAL", "QUANTIDADE"],
                     e(M.FILTRO_BASE, ou("DS_SEGMENTACAO_ATUAL", list(M.CANAIS))))
 
 
@@ -117,6 +140,29 @@ def movimento_do_dia(c: Consulta, cal: Calendario) -> dict:
 
 def mes_fechado(c: Consulta, anomes: str) -> dict:
     return _periodo(c, anomes, None)
+
+
+def compras(c: Consulta, anomes: str, gerencias: list[str], data: str | None) -> dict:
+    """{cliente: {códigos de produto comprados}} no mês: nota faturada até a data. Uma consulta por gerência."""
+    comum = e(eq(M.MES_VENDA, anomes), data)
+    r = paralelo({g: (lambda g=g: c.linhas(M.OBJ_META, [M.CLIENTE, M.PRODUTO, M.COB],
+                                           e(comum, eq(M.GERENCIA_CLIENTE, g)))) for g in gerencias})
+    return _por_cliente([x for ls in r.values() for x in ls], [M.COB])
+
+
+def compras_do_dia(c: Consulta, cal: Calendario) -> dict:
+    """O mesmo depois da posição: nota faturada e pedido aberto que não foi cancelado nem reprovado."""
+    cols = [M.COB, M.COB_ON_GERAL]
+    return _por_cliente(c.linhas(M.OBJ_META, [M.CLIENTE, M.PRODUTO, *cols], e(
+        eq(M.MES_VENDA, cal.anomes), f"{M.DATA} gt {cal.posicao.isoformat()}", M.FILTRO_PEDIDO)), cols)
+
+
+def _por_cliente(linhas: list[dict], medidas: list[str]) -> dict:
+    out: dict = defaultdict(set)
+    for x in linhas:
+        if any(numero(x[m]) > 0 for m in medidas):
+            out[limpar(x[M.CLIENTE])].add(limpar(x[M.PRODUTO]))
+    return dict(out)
 
 
 def itens_por_cliente(c: Consulta, anomes: str, gerencias: list[str]) -> list[dict]:
