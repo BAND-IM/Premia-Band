@@ -31,6 +31,10 @@ Base: `https://band-im.github.io/Premia-Band/api/v1/`
   modelo, a API passa a mostrá-la sem mudança de código. A meta vem de `META_IMPERDOAVEL`, pelo mês da meta.
 - **`completo: null`:** cliente sem lista de itens (Adegas, Conveniência, Outros Canais, Atacado Grossista).
 - **Fora da API:** pagamento, faixas e prêmios em R$.
+- **Consultas:** a primeira carga do dia lê tudo. As seguintes leem só o movimento posterior à posição e os clientes que
+  completaram os Imperdoáveis; metas e realizado vêm de `backend/estado/dia.json`, que no GitHub fica no cache do
+  Actions. Meta lançada ou nota corrigida durante o dia entra na carga do dia seguinte, ou na hora com
+  Actions > Atualizar dados > Run workflow > `completo`.
 - Se a validação reprovar, nada é gravado e a última versão boa continua no ar.
 
 Nomes de colunas e regras ficam em `backend/gerador/mapeamento.py`.

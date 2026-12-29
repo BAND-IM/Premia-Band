@@ -38,7 +38,13 @@ jobs:
         if: github.event_name != 'push'
         working-directory: backend
         run: python -m unittest discover -s tests -t .
+      # metas e realizado da 1ª carga do dia: ficam no cache, fora do repositório público
+      - name: Recuperar a carga do dia
+        if: github.event_name != 'push'
+        uses: actions/cache/restore@v4
+        with: { path: backend/estado, key: "dia-${{ github.run_id }}", restore-keys: dia- }
       - name: Gerar JSONs
+        id: gerar
         if: github.event_name != 'push'
         working-directory: backend
         run: |
@@ -47,6 +53,10 @@ jobs:
             online) python scripts/gerar.py --online ;;
             *) python scripts/gerar.py ;;
           esac
+      - name: Guardar a carga do dia
+        if: steps.gerar.outputs.completo == 'true'
+        uses: actions/cache/save@v4
+        with: { path: backend/estado, key: "dia-${{ github.run_id }}-${{ github.run_attempt }}" }
       - name: Commit dos dados
         if: github.event_name != 'push'
         run: |

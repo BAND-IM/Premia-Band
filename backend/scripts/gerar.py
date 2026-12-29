@@ -3,6 +3,9 @@
     python scripts/gerar.py             completo se ainda não rodou hoje; senão, só o online
     python scripts/gerar.py --completo  realizado, carteira, itens, histórico e online
     python scripts/gerar.py --online    só o online (indicadores.json e online.json)
+
+O completo guarda metas e realizado em backend/estado/dia.json (não vai para o repositório nem para o site). O online
+parte dele e consulta apenas o movimento do dia. Sem esse arquivo, o modo automático volta a rodar o completo.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ from gerador.saida import gravar, ler  # noqa: E402
 from odata.config import carregar_config  # noqa: E402
 
 log = logging.getLogger("gerar")
+ESTADO = Path(__file__).resolve().parents[1] / "estado" / "dia.json"
 
 
 def historico(c: Consulta, pasta: Path, cal, est: dict) -> list[str]:
@@ -38,33 +42,53 @@ def historico(c: Consulta, pasta: Path, cal, est: dict) -> list[str]:
     return meses
 
 
-def executar(c: Consulta, pasta: Path, modo: str, agora=None) -> bool:
-    """True se gravou; levanta RuntimeError se a validação reprovar (o que está publicado continua)."""
+def guardar_estado(arq: Path, completo_em: str, metas: dict, hier: dict, real: dict) -> None:
+    gravar(arq.parent, arq.name, {
+        "completoEm": completo_em, "metas": metas, "hier": hier, "valores": real["valores"],
+        "clientes": {k: {r: sorted(s) for r, s in d.items()} for k, d in real["clientes"].items()}})
+
+
+def ler_estado(arq: Path, status: dict, hoje: str) -> dict | None:
+    """Metas e realizado do completo de hoje; None se não houver ou se for de outra carga."""
+    try:
+        x = ler(arq.parent, arq.name)
+    except ValueError:
+        return None
+    if not x or status.get("completoDe") != hoje or x["completoEm"] != status.get("completoEm"):
+        return None
+    return {**x, "clientes": {k: {r: set(s) for r, s in d.items()} for k, d in x["clientes"].items()}}
+
+
+def executar(c: Consulta, pasta: Path, modo: str, agora=None, arq_estado: Path = ESTADO) -> bool:
+    """True se rodou o completo, False se só o online; levanta RuntimeError se a validação reprovar (o que está publicado continua)."""
     agora = agora or cal_mod.agora()
-    cal = cal_mod.montar(agora.date(), fontes.calendario(c))
     status = ler(pasta, "status.json") or {}
-    completo = modo == "completo" or (modo == "auto" and status.get("completoDe") != cal.hoje.isoformat())
-    if modo == "online" and status.get("completoDe") != cal.hoje.isoformat():
+    estado = ler_estado(arq_estado, status, agora.date().isoformat())
+    completo = modo == "completo" or (modo == "auto" and not estado)
+    if modo == "online" and not estado:
         raise RuntimeError("o online depende do completo de hoje: rode com --completo antes")
 
-    tarefas = {"metas": lambda: fontes.metas(c, cal.anomes), "real": lambda: fontes.realizado(c, cal),
-               "dia": lambda: fontes.movimento_do_dia(c, cal), "comp": lambda: fontes.clientes_completos(c, cal.anomes)}
+    # o online não usa o total de dias úteis: só a data de corte, que não depende do Datasphere
+    cal = cal_mod.montar(agora.date(), fontes.calendario(c) if completo else [])
+    tarefas = {"dia": lambda: fontes.movimento_do_dia(c, cal), "comp": lambda: fontes.clientes_completos(c, cal.anomes)}
     if completo:
-        tarefas["base"] = lambda: fontes.base_clientes(c)
+        tarefas |= {"metas": lambda: fontes.metas(c, cal.anomes), "real": lambda: fontes.realizado(c, cal),
+                    "base": lambda: fontes.base_clientes(c)}
     r = fontes.paralelo(tarefas, 2)
 
     if completo:
+        (metas, hier), realizado = r["metas"], r["real"]
         est = mt.estrutura(r["base"])
         itens = fontes.itens_por_cliente(c, cal.anomes, [g["gerencia"] for g in est["gerencias"]])
         cart = mt.carteira(r["base"], itens)
     else:
+        metas, hier, realizado = estado["metas"], estado["hier"], estado
         est = ler(pasta, "estrutura.json")
         cart = {x["rota"]: ler(pasta, f"rotas/{x['rota']}/clientes.json")["clientes"] for x in est["rotas"]}
     rota_de = {x["cliente"]: rt for rt, cs in cart.items() for x in cs}
     feitos = {x["cliente"] for cs in cart.values() for x in cs if x["completo"]}
-    real = mt.valores(r["real"], Counter(rota_de[x] for x in feitos))
-    on, fecham = mt.online(r["real"], r["dia"], feitos, r["comp"], rota_de)
-    metas, hier = r["metas"]
+    real = mt.valores(realizado, Counter(rota_de[x] for x in feitos))
+    on, fecham = mt.online(realizado, r["dia"], feitos, r["comp"], rota_de)
     ind = mt.indicadores(cal.mes, metas, hier, real, on, est)
     erros, avisos = mt.validar(est, cart if completo else {}, ind, status.get("rotas"))
     if erros:
@@ -77,6 +101,7 @@ def executar(c: Consulta, pasta: Path, modo: str, agora=None) -> bool:
         for rt, cs in cart.items():
             gravar(pasta, f"rotas/{rt}/clientes.json", {"rota": rt, "mes": cal.mes, "clientes": cs})
         gravar(pasta, "historico/index.json", {"meses": historico(c, pasta, cal, est)})
+        guardar_estado(arq_estado, agora.isoformat(), metas, hier, realizado)
     gravar(pasta, "indicadores.json", ind)
     gravar(pasta, "online.json", {"mes": cal.mes, "completaramHoje": fecham})
     gravar(pasta, "status.json", {
@@ -86,7 +111,7 @@ def executar(c: Consulta, pasta: Path, modo: str, agora=None) -> bool:
     for a in avisos:
         log.warning("Aviso: %s", a)
     log.info("%s: %d rotas, %d clientes em %s", "completo" if completo else "online", len(est["rotas"]), len(rota_de), pasta)
-    return True
+    return completo
 
 
 def main() -> int:
@@ -102,13 +127,13 @@ def main() -> int:
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     cfg = carregar_config()
     try:
-        ok = executar(Consulta(cfg), a.saida or cfg.pasta_dados, a.modo or "auto")
+        completo = executar(Consulta(cfg), a.saida or cfg.pasta_dados, a.modo or "auto")
     except RuntimeError as x:
         log.error("Nada foi publicado: %s", x)
         return 1
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-            f.write(f"mudou={'true' if ok else 'false'}\n")
+            f.write(f"completo={'true' if completo else 'false'}\n")
     return 0
 
 

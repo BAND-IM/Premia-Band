@@ -1,6 +1,7 @@
 .env
 backend/.env
 backend/saida/
+backend/estado/
 __pycache__/
 *.pyc
 .venv/

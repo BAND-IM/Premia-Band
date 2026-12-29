@@ -32,7 +32,11 @@ class Falsa:
     """Consulta de mentira: responde pelo objeto e pelas colunas pedidas."""
     itens = ITENS
 
+    def __init__(self):
+        self.pedidos = []
+
     def linhas(self, obj, sel, filtro=None, **_):
+        self.pedidos.append((obj, filtro or ""))
         if obj == M.OBJ_CALENDARIO:
             return []
         if obj == M.OBJ_BASE:
@@ -95,9 +99,13 @@ class TestCarteira(unittest.TestCase):
 class TestGeracao(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.p = Path(self.tmp.name)
+        self.p = Path(self.tmp.name) / "api"
+        self.estado = Path(self.tmp.name) / "estado" / "dia.json"
         self.addCleanup(self.tmp.cleanup)
-        gerar.executar(Falsa(), self.p, "auto", AGORA)
+        self.assertTrue(self.rodar(Falsa()))
+
+    def rodar(self, c, modo="auto", agora=AGORA):
+        return gerar.executar(c, self.p, modo, agora, self.estado)
 
     def ler(self, n):
         return json.loads((self.p / n).read_text(encoding="utf-8"))
@@ -119,20 +127,37 @@ class TestGeracao(unittest.TestCase):
         self.assertEqual(self.ler("historico/index.json")["meses"], ["2027-02", "2027-01", "2026-12", "2026-11"])
         self.assertNotIn("online", self.ler("historico/2027-02.json")["rotas"]["111"]["pdvB2b"])
         antes = self.ler("indicadores.json")
-        gerar.executar(Falsa(), self.p, "auto", AGORA)       # segunda rodada do dia: só online, mesmo resultado
+        self.assertFalse(self.rodar(Falsa()))       # segunda rodada do dia: só online, mesmo resultado
         self.assertEqual(self.ler("indicadores.json"), antes)
+
+    def test_segunda_rodada_consulta_so_o_movimento_do_dia(self):
+        c = Falsa()
+        self.rodar(c, agora=AGORA.replace(hour=10))
+        self.assertEqual(len(c.pedidos), 5)
+        for obj, filtro in c.pedidos:
+            self.assertTrue(obj == M.OBJ_IMPERDOAVEIS or f"{M.DATA} gt 2027-03-12" in filtro, (obj, filtro))
+        self.assertEqual(self.ler("status.json")["completoEm"], AGORA.isoformat())
+
+    def test_sem_estado_valido_volta_ao_completo(self):
+        self.estado.write_text('{"completoEm":"outra carga"}', encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            self.rodar(Falsa(), "online")
+        self.assertTrue(self.rodar(Falsa()))
+        self.estado.unlink()
+        self.assertTrue(self.rodar(Falsa()))
+        self.assertTrue(self.rodar(Falsa(), agora=AGORA.replace(day=16)))      # dia novo
 
     def test_reprovado_nao_grava(self):
         f = Falsa()
         f.itens = []
         antes = self.ler("status.json")
         with self.assertRaises(RuntimeError):
-            gerar.executar(f, self.p, "completo", AGORA)
+            self.rodar(f, "completo")
         self.assertEqual(self.ler("status.json"), antes)
 
     def test_online_exige_completo_do_dia(self):
         with self.assertRaises(RuntimeError):
-            gerar.executar(Falsa(), self.p, "online", AGORA.replace(day=16))
+            self.rodar(Falsa(), "online", AGORA.replace(day=16))
 
 
 if __name__ == "__main__":
