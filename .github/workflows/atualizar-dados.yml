@@ -3,10 +3,6 @@
 # Settings > Pages > Source = "GitHub Actions"
 name: Atualizar dados
 on:
-  schedule:
-    # a cada 15 min, seg-sex, 06:30-18:45 de Brasília. A 1ª do dia é completa; as outras, só o online.
-    - cron: "30,45 9 * * 1-5"
-    - cron: "*/15 10-21 * * 1-5"
   # mudou a página: só publica, sem consultar o Datasphere
   push:
     branches: [main]
