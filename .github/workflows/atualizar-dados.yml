@@ -1,0 +1,64 @@
+# Gera os JSONs da API e publica no GitHub Pages.
+# Secrets: DATASPHERE_CLIENT_ID, DATASPHERE_CLIENT_SECRET
+# Variables: DATASPHERE_TENANT_URL, DATASPHERE_TOKEN_URL
+# Settings > Pages > Source = "GitHub Actions"
+name: Atualizar dados
+on:
+  schedule:
+    # a cada 15 min, seg-sex, 06:30-18:45 de Brasília. A 1ª do dia é completa; as outras, só o online.
+    - cron: "30,45 9 * * 1-5"
+    - cron: "*/15 10-21 * * 1-5"
+  # mudou a página: só publica, sem consultar o Datasphere
+  push:
+    branches: [main]
+    paths: ["site/*", ".github/workflows/atualizar-dados.yml"]
+  workflow_dispatch:
+    inputs:
+      modo: { type: choice, options: [auto, completo, online], default: auto, description: O que gerar }
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: atualizar-dados, cancel-in-progress: false }
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    env:
+      DATASPHERE_TENANT_URL: ${{ vars.DATASPHERE_TENANT_URL }}
+      DATASPHERE_TOKEN_URL: ${{ vars.DATASPHERE_TOKEN_URL }}
+      DATASPHERE_CLIENT_ID: ${{ secrets.DATASPHERE_CLIENT_ID }}
+      DATASPHERE_CLIENT_SECRET: ${{ secrets.DATASPHERE_CLIENT_SECRET }}
+      MODO: ${{ inputs.modo || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: github.event_name != 'push'
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: pip install -r backend/requirements.txt
+        if: github.event_name != 'push'
+      - name: Testes
+        if: github.event_name != 'push'
+        working-directory: backend
+        run: python -m unittest discover -s tests -t .
+      - name: Gerar JSONs
+        if: github.event_name != 'push'
+        working-directory: backend
+        run: |
+          case "$MODO" in
+            completo) python scripts/gerar.py --completo ;;
+            online) python scripts/gerar.py --online ;;
+            *) python scripts/gerar.py ;;
+          esac
+      - name: Commit dos dados
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/api
+          git diff --cached --quiet && exit 0
+          git commit -q -m "dados: $(TZ=America/Sao_Paulo date '+%d/%m/%Y %H:%M')"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: pages
+        uses: actions/deploy-pages@v4
