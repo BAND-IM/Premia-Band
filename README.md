@@ -60,7 +60,7 @@ Ao publicar, a página vai junto com a API e fica na raiz do endereço, também 
 ## Publicar
 
 1. Crie o repositório e envie esta pasta.
-2. Settings > Secrets and variables > Actions. Secrets: `DATASPHERE_CLIENT_ID`, `DATASPHERE_CLIENT_SECRET`.
-   Variables: `DATASPHERE_TENANT_URL`, `DATASPHERE_TOKEN_URL`.
+2. Settings > Secrets and variables > Actions. Secrets: `DATASPHERE_TENANT_URL`,
+   `DATASPHERE_TOKEN_URL`, `DATASPHERE_CLIENT_ID`, `DATASPHERE_CLIENT_SECRET`.
 3. Settings > Pages > Source: GitHub Actions.
 4. Actions > Atualizar dados > Run workflow.

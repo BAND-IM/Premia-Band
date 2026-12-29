@@ -1,6 +1,5 @@
 # Gera os JSONs da API e publica no GitHub Pages.
-# Secrets: DATASPHERE_CLIENT_ID, DATASPHERE_CLIENT_SECRET
-# Variables: DATASPHERE_TENANT_URL, DATASPHERE_TOKEN_URL
+# Secrets: DATASPHERE_TENANT_URL, DATASPHERE_TOKEN_URL, DATASPHERE_CLIENT_ID, DATASPHERE_CLIENT_SECRET
 # Settings > Pages > Source = "GitHub Actions"
 name: Atualizar dados
 on:
@@ -23,8 +22,8 @@ jobs:
     timeout-minutes: 15
     environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
     env:
-      DATASPHERE_TENANT_URL: ${{ vars.DATASPHERE_TENANT_URL }}
-      DATASPHERE_TOKEN_URL: ${{ vars.DATASPHERE_TOKEN_URL }}
+      DATASPHERE_TENANT_URL: ${{ secrets.DATASPHERE_TENANT_URL }}
+      DATASPHERE_TOKEN_URL: ${{ secrets.DATASPHERE_TOKEN_URL }}
       DATASPHERE_CLIENT_ID: ${{ secrets.DATASPHERE_CLIENT_ID }}
       DATASPHERE_CLIENT_SECRET: ${{ secrets.DATASPHERE_CLIENT_SECRET }}
       MODO: ${{ inputs.modo || 'auto' }}
