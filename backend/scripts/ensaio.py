@@ -45,3 +45,17 @@ r = fontes.regras()
 cods = {k for l in r.values() for _, d in l.values() for k in d}
 print("codigos da lista", len(cods), "sem nenhuma venda no mes", sorted(cods - vend))
 print("itens sem nenhum cliente completo", [(l, i) for l in listas for i in r[l] if all(any(f["item"] == i for f in x["faltam"]) for x in novo.values() if x["lista"] == l)])
+# item novo x item antigo mais parecido pelos clientes que compraram: os de mesma regra têm que dar quase 100%
+antigo = {q["lista"]: q["itens"] for q in ler(gerar.ESTADO.parents[2] / "site/api/v1", "itens.json")["segmentos"]}
+for s in listas:
+    cs = [k for k, x in novo.items() if x["lista"] == s and velho.get(k, {}).get("lista")]
+    ls = velho[cs[0]]["lista"]
+    tem = lambda fonte, i: {k for k in cs if all(f["item"] != i for f in fonte[k]["faltam"])}
+    velhos = {i: tem(velho, i) for i in antigo[ls]}
+    out = []
+    for i in r[s]:
+        a = tem(novo, i)
+        j, v = max(((len(a & b) / max(1, len(a | b)), n) for n, b in velhos.items()))
+        out.append((round(j * 100), i, v, len(a), len(velhos[v])))
+    for x in sorted(out, reverse=True):
+        print("PAR", s, *x, sep=" | ")
