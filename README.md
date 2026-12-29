@@ -28,7 +28,8 @@ Base: `https://band-im.github.io/Premia-Band/api/v1/`
 - **B2B:** PDVs pela origem B2B; faturamento pelas origens B2B e KO Boss; sem Atacado Grossista e Super.
 - **Supervisão e gerência:** somam todas as rotas da hierarquia da meta (menos a T29 na supervisão), como no Analytics.
 - **Imperdoáveis:** status e lista de itens vêm do modelo `AM_IMPERDOAVEIS_ROTA_V3`. Quando a lista de 2027 entrar no
-  modelo, a API passa a mostrá-la sem mudança de código. A meta vem de `META_IMPERDOAVEL`, pelo mês da meta.
+  modelo, a API passa a mostrá-la sem mudança de código. A meta vem de `META_IMPERDOAVEL`, pelo mês da meta. Se o
+  Datasphere não trouxer nenhuma no mês, vale a de `backend/metas/imperdoaveis.csv` (`mes;rota;meta`).
 - **`completo: null`:** cliente sem lista de itens (Adegas, Conveniência, Outros Canais, Atacado Grossista).
 - **Fora da API:** pagamento, faixas e prêmios em R$.
 - **Consultas:** a primeira carga do dia lê tudo. As seguintes leem só o movimento posterior à posição e os clientes que
@@ -48,6 +49,17 @@ copy .env.example .env            # preencha as credenciais
 python scripts/gerar.py           # completo na 1ª vez do dia; depois, só o online
 python -m unittest discover -s tests -t .
 ```
+
+## Painel
+
+`site/painel/` é o painel de acompanhamento e o planificador, publicado em `/painel/`. Só lê os JSONs da API. Mista e
+Segmentada são somadas no próprio painel, a partir das rotas, porque a supervisão e a gerência da API juntam os dois
+canais e incluem rotas de outras segmentações. Por isso os totais podem ser menores que os da API.
+
+## Metas manuais dos Imperdoáveis
+
+Uma linha por mês e rota em `backend/metas/imperdoaveis.csv`, com `;` entre as colunas e o mês no formato `2027-01`. A
+mudança aparece na próxima carga completa. O arquivo é público: não inclua dados de clientes.
 
 ## Página de conferência
 

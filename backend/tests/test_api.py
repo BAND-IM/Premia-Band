@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gerar  # noqa: E402
-from gerador import calendario as cal, mapeamento as M, montagem as mt  # noqa: E402
+from gerador import calendario as cal, fontes, mapeamento as M, montagem as mt  # noqa: E402
 
 AGORA = datetime(2027, 3, 15, 9, 0, tzinfo=cal.BRASILIA)
 
@@ -94,6 +94,36 @@ class TestCarteira(unittest.TestCase):
     def test_cliente_sem_lista_e_dias(self):
         self.assertIsNone(self.c["4"]["completo"])
         self.assertEqual((self.c["4"]["diasVisita"], self.c["1"]["diasVisita"]), ([], ["Seg", "Qui"]))
+
+
+class TestMetasManuais(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.arq = Path(self.tmp.name) / "m.csv"
+        original = fontes.METAS_MANUAIS
+        fontes.METAS_MANUAIS = self.arq
+        self.addCleanup(setattr, fontes, "METAS_MANUAIS", original)
+
+    def test_preenche_so_o_mes_pedido_e_zero_fica_sem_meta(self):
+        self.arq.write_text("mes;rota;meta\n2027-01;111;29\n2027-01;411;0\n2027-02;111;30\n", encoding="utf-8")
+        metas, _ = fontes.metas(Falsa(), "202701")
+        self.assertEqual(metas["111"]["imperdoaveis"], 29)
+        self.assertNotIn("imperdoaveis", metas["411"])
+        self.assertNotIn("imperdoaveis", fontes.metas(Falsa(), "202703")[0]["111"])
+
+    def test_datasphere_prevalece(self):
+        self.arq.write_text("mes;rota;meta\n2027-01;111;29\n", encoding="utf-8")
+
+        class ComMeta(Falsa):
+            def linhas(self, obj, sel, filtro=None, **k):
+                return [{**x, M.META_IMP: 7} if M.META_IMP in x else x for x in super().linhas(obj, sel, filtro, **k)]
+        self.assertEqual(fontes.metas(ComMeta(), "202701")[0]["111"]["imperdoaveis"], 7)
+
+    def test_rota_repetida_impede_a_carga(self):
+        self.arq.write_text("mes;rota;meta\n2027-01;111;29\n2027-01;111;30\n", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            fontes.metas(Falsa(), "202701")
 
 
 class TestGeracao(unittest.TestCase):

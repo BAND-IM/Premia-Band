@@ -6,7 +6,7 @@ on:
   # mudou a página: só publica, sem consultar o Datasphere
   push:
     branches: [main]
-    paths: ["site/*", ".github/workflows/atualizar-dados.yml"]
+    paths: ["site/*", "site/painel/**", ".github/workflows/atualizar-dados.yml"]
   workflow_dispatch:
     inputs:
       modo: { type: choice, options: [auto, completo, online], default: auto, description: O que gerar }

@@ -1,8 +1,10 @@
 """Consultas ao Datasphere. Metas e realizados vão separados: juntos, a fonte descarta a rota com meta e sem venda."""
 from __future__ import annotations
 
+import csv
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from . import mapeamento as M
 from .calendario import Calendario
@@ -10,6 +12,21 @@ from .consulta import Consulta, e, eq, ou
 from .texto import limpar, numero
 
 MEDIDAS = ("pdvB2b", "faturamentoB2b", "volumeArtdKo", "volumeMonster", "coberturaMonster")
+
+
+# meta dos Imperdoáveis lançada à mão (mes;rota;meta), enquanto ela não vem do Datasphere
+METAS_MANUAIS = Path(__file__).resolve().parents[1] / "metas" / "imperdoaveis.csv"
+
+
+def metas_manuais(anomes: str) -> dict[str, float]:
+    if not METAS_MANUAIS.exists():
+        return {}
+    with METAS_MANUAIS.open(encoding="utf-8-sig", newline="") as f:
+        linhas = [x for x in csv.DictReader(f, delimiter=";") if x["mes"].strip().replace("-", "") == anomes]
+    rotas = [x["rota"].strip() for x in linhas]
+    if len(rotas) != len(set(rotas)):
+        raise RuntimeError(f"{METAS_MANUAIS.name}: rota repetida em {anomes}")
+    return {r: numero(x["meta"]) for r, x in zip(rotas, linhas)}
 
 
 def paralelo(tarefas: dict, trabalhadores: int = 4) -> dict:
@@ -30,7 +47,8 @@ def calendario(c: Consulta) -> list[dict]:
 
 
 def metas(c: Consulta, anomes: str) -> tuple[dict, dict]:
-    """({rota: {indicador: meta}}, {rota: (supervisão, gerência)}). Meta zero ou ausente não entra: vira null."""
+    """({rota: {indicador: meta}}, {rota: (supervisão, gerência)}). Meta zero ou ausente não entra: vira null.
+    A meta dos Imperdoáveis vem da planilha manual só quando o Datasphere não traz nenhuma no mês."""
     mes = eq(M.MES, anomes)
     r = paralelo({
         "rota": lambda: c.linhas(M.OBJ_META, [M.ROTA, M.META_B2B, M.META_B2B_FAT, M.META_IMP], mes),
@@ -47,6 +65,9 @@ def metas(c: Consulta, anomes: str) -> tuple[dict, dict]:
         else:
             out[x[M.ROTA]]["volumeMonster"] += numero(x[M.META_VOL])
             out[x[M.ROTA]]["coberturaMonster"] += numero(x[M.META_COB])
+    if not any(d["imperdoaveis"] for d in out.values()):
+        for rota, meta in metas_manuais(anomes).items():
+            out[rota]["imperdoaveis"] = meta
     hier: dict = {}
     for x in r["hier"]:
         s, g = hier.get(x[M.ROTA], ("", ""))
