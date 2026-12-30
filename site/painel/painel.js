@@ -71,7 +71,7 @@ function abre(h){const d=$('dialog');d.innerHTML=`<button class="fe">Fechar</but
 const pecas=t=>t.replace(/(\d) L\b/g,'$1L').match(/\d+(?:,\d+)?(?:ML|L)\b|KAPO|100%/g)||[];
 const parcial=f=>{const p=f.item.split(' E ').length;if(p<2||!f.falta)return false;const q=pecas(f.falta);return f.falta.split(',').filter(x=>!/^\d/.test(x)).length<p||pecas(f.item).some(x=>!q.includes(x))};
 const minus=t=>esc(t.replace(/ (OU|E) /g,x=>x.toLowerCase()));
-const tags=c=>c.faltam.map(f=>parcial(f)?`<span class="m">${minus(f.item)}: falta ${minus(f.falta)}</span>`:`<span>${minus(f.item)}</span>`).join('');
+const tags=c=>c.faltam.map(f=>/^[1-9]\d* de \d+$/.test(f.falta||'')?`<span class="m">${minus(f.item)}: tem ${f.falta}</span>`:/^0 de \d+$/.test(f.falta||'')?`<span>${minus(f.item)} (mín. ${f.falta.slice(5)})</span>`:parcial(f)?`<span class="m">${minus(f.item)}: falta ${minus(f.falta)}</span>`:`<span>${minus(f.item)}</span>`).join('');
 const linha=c=>`<div class="cl"><span class="pv">${esc(c.pv)}</span><span class="no"><b>${esc(c.nome)}</b> <small>${esc(c.seg)}</small></span><span class="q">${c.n-nFalta(c)}/${c.n}</span><div class="tg">${tags(c)}</div></div>`;
 const nItens=n=>n===1?'1 item':n+' itens';
 function folhas(r){

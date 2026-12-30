@@ -14,9 +14,9 @@ from gerador import calendario as cal, fontes, mapeamento as M, montagem as mt  
 AGORA = datetime(2027, 3, 15, 9, 0, tzinfo=cal.BRASILIA)
 
 
-def cli(cod, rota="111", seg="Boteco", canal="Mista", dia="Seg - Qui", sv="Sv. G1.1"):
+def cli(cod, rota="111", seg="Boteco", canal="Mista", dia="Seg - Qui", sv="Sv. G1.1", sub="Bar"):
     return {"CD_CLIENTE": cod, "NM_NOME_FANTASIA": f"Bar {cod}", "DS_SEGMENTO": seg, "DIA_VIS": dia, "CD_ROTA_ATUAL": rota,
-            "DS_SUPERVISOR_ATUAL": sv, "DS_GC_AGRUPADA_ATUAL": "Gc. G1", "DS_SEGMENTACAO_ATUAL": canal, "QUANTIDADE": 1}
+            "DS_SUPERVISOR_ATUAL": sv, "DS_GC_AGRUPADA_ATUAL": "Gc. G1", "DS_SEGMENTACAO_ATUAL": canal, "DS_SUBCANAL": sub, "QUANTIDADE": 1}
 
 
 def item(cod, nome, ok, fonte="HISTORICO"):
@@ -27,10 +27,33 @@ def item(cod, nome, ok, fonte="HISTORICO"):
 BASE = [cli("1"), cli("2"), cli("3"), cli("4", seg="Adegas", dia=""), cli("9", rota="131", canal="Segmentada Mod", sv="Sv. G1.3")]
 ITENS = [item("1", "A", 1), item("1", "B", 1), item("2", "A", 1), item("2", "B", 1, "ONLINE"), item("3", "A", 0), item("3", "B", 0)]
 
+# item A: 1 produto; item B: 2 produtos diferentes (11 e 12 são o mesmo produto com dois códigos)
+LISTA = """lista;item;minimo;codigo;produto_unico
+Boteco;A;1;10;COLA
+Boteco;B;2;11;NECTAR UVA
+Boteco;B;2;12;NECTAR UVA
+Boteco;B;2;13;NECTAR CAJU
+AS 1-2;A;1;10;COLA
+AS 3-4;C;1;13;NECTAR CAJU
+"""
+COMPRAS = {"1": ["10", "11", "13"], "2": ["10", "11", "12"], "3": ["99"]}
+COMPRAS_DIA = {"2": ["13"]}
+
+
+class ComLista(unittest.TestCase):
+    """Troca a lista de itens real pela fictícia."""
+    def usar_lista(self, texto=LISTA):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.addCleanup(setattr, fontes, "ITENS", fontes.ITENS)
+        fontes.ITENS = Path(pasta.name) / "itens.csv"
+        fontes.ITENS.write_text(texto, encoding="utf-8")
+
 
 class Falsa:
     """Consulta de mentira: responde pelo objeto e pelas colunas pedidas."""
     itens = ITENS
+    compras = COMPRAS
 
     def __init__(self):
         self.pedidos = []
@@ -47,6 +70,9 @@ class Falsa:
             hist = [{M.IMP_CLIENTE: "1", "CD_ROTA_ATUAL": "111", "DS_FONTE_CLIENTE": "HISTORICO"}]
             return hist + [{M.IMP_CLIENTE: "2", "CD_ROTA_ATUAL": "111", "DS_FONTE_CLIENTE": "ONLINE"}]
         dia = f"{M.DATA} gt" in filtro
+        if M.PRODUTO in sel:
+            return [{M.CLIENTE: c, M.PRODUTO: p, M.COB: 0 if dia else 1, M.COB_ON_GERAL: 1}
+                    for c, ps in (COMPRAS_DIA if dia else self.compras).items() for p in ps]
         r = {M.ROTA: "111"}
         if M.SUPERVISAO in sel:
             return [{**r, M.SUPERVISAO: "Sv. G1.1", M.GERENCIA: "Gc. G1", M.META_B2B: 10},
@@ -96,6 +122,38 @@ class TestCarteira(unittest.TestCase):
         self.assertEqual((self.c["4"]["diasVisita"], self.c["1"]["diasVisita"]), ([], ["Seg", "Qui"]))
 
 
+class TestPorProduto(ComLista):
+    def status(self, compras, base=BASE):
+        self.usar_lista()
+        return {x["cliente"]: x for cs in mt.carteira(base, mt.itens_por_produto(base, compras, fontes.regras())).values() for x in cs}
+
+    def test_dois_codigos_do_mesmo_produto_valem_um(self):
+        c = self.status({"1": {"10", "11", "13"}, "2": {"10", "11", "12"}})
+        self.assertTrue(c["1"]["completo"])
+        self.assertEqual(c["2"]["faltam"], [{"item": "B", "falta": "1 de 2"}])
+        self.assertEqual([f["falta"] for f in c["3"]["faltam"]], [None, "0 de 2"])
+        self.assertIsNone(c["4"]["completo"])       # Adegas não tem lista
+
+    def test_as_separa_pelo_subcanal(self):
+        base = [cli(n, seg="As 1-4", sub=s) for n, s in (("5", "Minimercado 1a2 Ckou"), ("6", "Minimercado 3a4 Ckou"), ("7", "Outro"))]
+        c = self.status({"5": {"13"}, "6": {"13"}}, base)
+        self.assertEqual([(c[n]["lista"], c[n]["completo"]) for n in "567"], [("AS 1-2", False), ("AS 3-4", True), (None, None)])
+
+    def test_lista_com_erro_impede_a_carga(self):
+        for linha in ("Boteco;A;2;14;X", "Boteco;A;1;10;COLA", "Boteco;D;2;15;X"):
+            self.usar_lista(LISTA + linha + "\n")
+            with self.assertRaises(RuntimeError):
+                fontes.regras()
+
+    def test_dezembro_continua_no_modelo_antigo(self):
+        self.usar_lista()
+        with tempfile.TemporaryDirectory() as t:
+            c = Falsa()
+            gerar.executar(c, Path(t) / "api", "completo", datetime(2026, 12, 15, 9, 0, tzinfo=cal.BRASILIA), Path(t) / "e.json")
+            self.assertTrue(any(o == M.OBJ_IMPERDOAVEIS for o, _ in c.pedidos))
+            self.assertFalse(any(M.MES_VENDA + " eq" in f and o == M.OBJ_META for o, f in c.pedidos))
+
+
 class TestMetasManuais(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -126,8 +184,9 @@ class TestMetasManuais(unittest.TestCase):
             fontes.metas(Falsa(), "202701")
 
 
-class TestGeracao(unittest.TestCase):
+class TestGeracao(ComLista):
     def setUp(self):
+        self.usar_lista()
         self.tmp = tempfile.TemporaryDirectory()
         self.p = Path(self.tmp.name) / "api"
         self.estado = Path(self.tmp.name) / "estado" / "dia.json"
@@ -165,7 +224,7 @@ class TestGeracao(unittest.TestCase):
         self.rodar(c, agora=AGORA.replace(hour=10))
         self.assertEqual(len(c.pedidos), 5)
         for obj, filtro in c.pedidos:
-            self.assertTrue(obj == M.OBJ_IMPERDOAVEIS or f"{M.DATA} gt 2027-03-12" in filtro, (obj, filtro))
+            self.assertIn(f"{M.DATA} gt 2027-03-12", filtro, obj)
         self.assertEqual(self.ler("status.json")["completoEm"], AGORA.isoformat())
 
     def test_sem_estado_valido_volta_ao_completo(self):
@@ -179,7 +238,7 @@ class TestGeracao(unittest.TestCase):
 
     def test_reprovado_nao_grava(self):
         f = Falsa()
-        f.itens = []
+        f.compras = {}
         antes = self.ler("status.json")
         with self.assertRaises(RuntimeError):
             self.rodar(f, "completo")

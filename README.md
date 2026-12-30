@@ -27,13 +27,16 @@ Base: `https://band-im.github.io/Premia-Band/api/v1/`
 - **`meta: null`:** não há meta lançada. Nunca significa zero.
 - **B2B:** PDVs pela origem B2B; faturamento pelas origens B2B e KO Boss; sem Atacado Grossista e Super.
 - **Supervisão e gerência:** somam todas as rotas da hierarquia da meta (menos a T29 na supervisão), como no Analytics.
-- **Imperdoáveis:** status e lista de itens vêm do modelo `AM_IMPERDOAVEIS_ROTA_V3`. Quando a lista de 2027 entrar no
-  modelo, a API passa a mostrá-la sem mudança de código. A meta vem de `META_IMPERDOAVEL`, pelo mês da meta. Se o
-  Datasphere não trouxer nenhuma no mês, vale a de `backend/metas/imperdoaveis.csv` (`mes;rota;meta`).
+- **Imperdoáveis:** até dezembro de 2026, status e lista de itens vêm do modelo `AM_IMPERDOAVEIS_ROTA_V3`. De janeiro de
+  2027 em diante, a API calcula o status pelos produtos que o cliente comprou no mês (`AM_FAT_BND_ANALISE_META`,
+  `CD_PRODUTO_Produto`) e pela lista de `backend/metas/itens.csv`. O item vale quando o cliente comprou o mínimo de produtos
+  diferentes dele; dois códigos com o mesmo `produto_unico` valem um. O segmento vem da base de clientes, e o subcanal separa
+  AS 1-2 de AS 3-4. Em `faltam`, o campo `falta` traz "1 de 2" quando o item pede mais de um produto. A meta vem de
+  `META_IMPERDOAVEL`, pelo mês da meta. Se o Datasphere não trouxer nenhuma no mês, vale a de
+  `backend/metas/imperdoaveis.csv` (`mes;rota;meta`).
 - **`completo: null`:** cliente sem lista de itens (Adegas, Conveniência, Outros Canais, Atacado Grossista).
 - **Fora da API:** pagamento, faixas e prêmios em R$.
-- **Consultas:** a primeira carga do dia lê tudo. As seguintes leem só o movimento posterior à posição e os clientes que
-  completaram os Imperdoáveis; metas e realizado vêm de `backend/estado/dia.json`, que no GitHub fica no cache do
+- **Consultas:** a primeira carga do dia lê tudo. As seguintes leem só o movimento posterior à posição; metas e realizado vêm de `backend/estado/dia.json`, que no GitHub fica no cache do
   Actions. Meta lançada ou nota corrigida durante o dia entra na carga do dia seguinte, ou na hora com
   Actions > Atualizar dados > Run workflow > `completo`.
 - Se a validação reprovar, nada é gravado e a última versão boa continua no ar.
@@ -60,6 +63,11 @@ canais e incluem rotas de outras segmentações. Por isso os totais podem ser me
 
 Uma linha por mês e rota em `backend/metas/imperdoaveis.csv`, com `;` entre as colunas e o mês no formato `2027-01`. A
 mudança aparece na próxima carga completa. O arquivo é público: não inclua dados de clientes.
+
+## Lista de itens dos Imperdoáveis
+
+Uma linha por código de produto aceito em `backend/metas/itens.csv`: `lista;item;minimo;codigo;produto_unico`. Sem o arquivo,
+ou com código repetido no mesmo item, a carga para e a última versão boa continua no ar.
 
 ## Página de conferência
 

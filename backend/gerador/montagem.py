@@ -41,6 +41,37 @@ def estrutura(base: list[dict]) -> dict:
             "pilaresPorCanal": M.PILARES}
 
 
+def lista_do_cliente(b: dict) -> str | None:
+    return M.LISTA_POR_SEGMENTO.get(limpar(b["DS_SEGMENTO"])) or M.LISTA_POR_SUBCANAL.get(limpar(b["DS_SUBCANAL"]))
+
+
+def _tem(codigos: dict, comprados: set) -> int:
+    """Quantos produtos diferentes do item o cliente comprou (dois códigos do mesmo produto valem 1)."""
+    return len({unico for cod, unico in codigos.items() if cod in comprados})
+
+
+def itens_por_produto(base: list[dict], compras: dict, regras: dict) -> list[dict]:
+    """Status de cada item por cliente, no mesmo formato do modelo V3, calculado pelos produtos comprados."""
+    out = []
+    for cod, lista in {limpar(b["CD_CLIENTE"]): lista_do_cliente(b) for b in base}.items():
+        for item, (minimo, codigos) in regras.get(lista, {}).items():
+            n = _tem(codigos, compras.get(cod, set()))
+            out.append({M.IMP_CLIENTE: cod, "DS_SEGMENTO": lista, "AGRUPADOR": item, "NR_STATUS_AGRUPADOR": int(n >= minimo),
+                        "CONDICAO_PENDENTE": f"{n} de {minimo}" if n < minimo and minimo > 1 else None,
+                        "DS_FONTE": "HISTORICO" if n >= minimo else None})
+    return out
+
+
+def completos_por_produto(listas: dict, compras: dict, regras: dict) -> set:
+    """Clientes ({cliente: lista}) que têm todos os itens da lista deles."""
+    return {cod for cod, lista in listas.items() if regras.get(lista) and cod in compras and
+            all(_tem(codigos, compras[cod]) >= minimo for minimo, codigos in regras[lista].values())}
+
+
+def somar_compras(a: dict, b: dict) -> dict:
+    return {k: set(a.get(k, ())) | set(b.get(k, ())) for k in a.keys() | b.keys()}
+
+
 def carteira(base: list[dict], itens: list[dict]) -> dict:
     """{rota: [cliente]}. Item só conta como comprado quando veio do histórico: pedido de hoje é online."""
     status: dict = defaultdict(list)
@@ -64,11 +95,11 @@ def carteira(base: list[dict], itens: list[dict]) -> dict:
             for r, c in sorted(rotas.items())}
 
 
-def lista_itens(itens: list[dict]) -> dict:
+def lista_itens(itens: list[dict], origem: str = M.OBJ_IMPERDOAVEIS) -> dict:
     d: dict = defaultdict(set)
     for x in itens:
         d[limpar(x["DS_SEGMENTO"])].add(limpar(x["AGRUPADOR"]))
-    return {"origem": M.OBJ_IMPERDOAVEIS, "segmentos": [{"lista": s, "itens": sorted(v)} for s, v in sorted(d.items())]}
+    return {"origem": origem, "segmentos": [{"lista": s, "itens": sorted(v)} for s, v in sorted(d.items())]}
 
 
 def _resumo(clientes: list[dict]) -> dict:
@@ -115,7 +146,7 @@ def valores(periodo: dict, completos: dict) -> dict:
     return out
 
 
-def online(real: dict, dia: dict, completos_real: set, completos_agora: dict, rotas_cliente: dict) -> tuple[dict, dict]:
+def online(real: dict, dia: dict, completos_real: set, completos_agora: dict | set, rotas_cliente: dict) -> tuple[dict, dict]:
     """Movimento depois da posição. Coberturas: só cliente que ainda não contava no realizado.
     Devolve ({rota: {indicador: x}}, {rota: [clientes que completaram os Imperdoáveis]})."""
     novos = {k: {r: s - real["clientes"][k].get(r, set()) for r, s in d.items()} for k, d in dia["clientes"].items()}
@@ -168,7 +199,7 @@ def validar(est: dict, cart: dict, ind: dict, anterior_rotas: int | None) -> tup
     if anterior_rotas and n < anterior_rotas * 0.8:
         erros.append(f"a base trouxe {n} rotas; a publicação anterior tinha {anterior_rotas}")
     if cart and not any(c["lista"] for cs in cart.values() for c in cs):
-        erros.append("o modelo de Imperdoáveis não trouxe nenhum item para o mês")
+        erros.append("nenhum cliente ficou com lista de Imperdoáveis no mês")
     for k, d in ind["total"].items():
         if d["meta"] is None:
             avisos.append(f"sem meta de {M.INDICADORES[k]['nome']} em {ind['mes']}: o campo meta sai null")

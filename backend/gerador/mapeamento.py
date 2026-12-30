@@ -6,6 +6,9 @@ OBJ_CALENDARIO = "AM_BND_MTR_CALENDARIO_DATA_ATUAL"
 OBJ_IMPERDOAVEIS = "AM_IMPERDOAVEIS_ROTA_V3"    # status de cada item por cliente (a lista de itens é a do modelo)
 # código do cliente na V3. O ID_CLIENTE de lá é chave interna (muda a cada alteração de cadastro): não usar no cruzamento
 IMP_CLIENTE = "CD_CLIENTE_ID_CLIENTE"
+# A partir deste mês os Imperdoáveis são calculados pelas compras por produto (OBJ_META) e pela lista de
+# backend/metas/itens.csv. Os meses anteriores continuam com a lista antiga, do modelo V3.
+IMP_POR_PRODUTO_DESDE = "202701"
 
 # --- AM_FAT_BND_ANALISE_META. Tudo pela chave da meta (mês, rota e agrupador), como no Analytics desde nov/26.
 MES = "ANOMES_REF_Chave_Meta_SAP"
@@ -14,6 +17,10 @@ SUPERVISAO = "DS_SUPERVISAO_Chave_Meta_SAP"
 GERENCIA = "DS_GC_AGRUPADA__Chave_Meta_SAP"
 AGRUPADOR = "AGRUPADOR_PRODU_Chave_Meta_SAP"
 CLIENTE = "CD_CLIENTE"
+PRODUTO = "CD_PRODUTO_Produto"
+GERENCIA_CLIENTE = "DS_GC_AGRUPADA_ATUAL_Clien"
+# mês da venda: a chave da meta (MES) deixa de fora o produto que não tem agrupador na meta SAP
+MES_VENDA = "ANOMES_REF"
 SEGMENTO = "DS_SEGMENTO_Clien"
 ORIGEM = "ORIGEM_Pedido"
 DATA = "DATA_MOVIMENTO"
@@ -50,6 +57,10 @@ PILARES = {
 CANAIS = {"Mista": "Mista", "Segmentada Mod": "Segmentada", "Segmentada Mini": "Segmentada"}
 # rotas que não somam na supervisão delas (regra do Fechamento de Incentivos)
 ROTAS_FORA_DA_SUPERVISAO = {"T29"}
+# segmento da base (e subcanal, quando o segmento junta duas listas) -> lista de itens. Sem lista: não entra na conta
+LISTA_POR_SEGMENTO = {"Mercearia": "Mercearia", "Padarias": "Padaria", "Lanchonete": "Lanchonete", "Boteco": "Boteco",
+                      "Restaurante": "Restaurante", "Cash & Carry": "C&C", "Super": "Super & Hyper", "Hiper": "Super & Hyper"}
+LISTA_POR_SUBCANAL = {"Minimercado 1a2 Ckou": "AS 1-2", "Minimercado 3a4 Ckou": "AS 3-4"}
 FILTRO_BASE = "FL_CORRENTE eq 'S' and STATUS_CLIENTE eq 'Ativo'"
 
 QUASE = 3                      # "falta pouco": de 1 a 3 itens
